@@ -1,0 +1,9 @@
+{
+  "name": "RoboHand Control Deck",
+  "short_name": "RoboHand",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17"
+}
