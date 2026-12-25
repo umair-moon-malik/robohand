@@ -1,18 +1,18 @@
-const CACHE_NAME = 'robohand-v2';
+const CACHE_NAME = 'robohand-v4';
 
-const APP_SHELL = [
+const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './js/app.js',
   './js/ble.js',
   './js/settings.js',
   './js/tracking.js',
   './js/ui.js',
-];
-
-const VENDOR_ASSETS = [
   './hand_landmarker.task',
   './vendor/vision_bundle.mjs',
   './vendor/wasm/vision_wasm_internal.js',
@@ -21,21 +21,39 @@ const VENDOR_ASSETS = [
   './vendor/wasm/vision_wasm_nosimd_internal.wasm',
 ];
 
+async function broadcast(message) {
+  const clients = await self.clients.matchAll({ includeUncontrolled: true });
+  for (const client of clients) {
+    client.postMessage(message);
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const allAssets = [...APP_SHELL, ...VENDOR_ASSETS];
-      await Promise.allSettled(allAssets.map((url) => cache.add(url)));
-    })
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const total = ASSETS.length;
+    let done = 0;
+
+    await Promise.all(
+      ASSETS.map(async (url) => {
+        const res = await fetch(url, { cache: 'reload' });
+        if (!res.ok) {
+          throw new Error(`Failed to precache ${url}: HTTP ${res.status}`);
+        }
+        await cache.put(url, res);
+        done += 1;
+        await broadcast({ type: 'SW_PROGRESS', done, total });
+      })
+    );
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('message', (event) => {
@@ -51,34 +69,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  const isVendor = url.pathname.includes('/vendor/') || url.pathname.endsWith('hand_landmarker.task');
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request, { ignoreSearch: true });
+    if (cached) return cached;
 
-  if (isVendor) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(request, copy));
-          }
-          return res;
-        });
-      })
-    );
-    return;
-  }
+    if (request.mode === 'navigate') {
+      const indexFallback =
+        (await cache.match('./index.html')) ||
+        (await cache.match('./'));
+      if (indexFallback) return indexFallback;
+    }
 
-  // Network-first for app shell so file edits take effect cleanly when online
-  event.respondWith(
-    fetch(request, { cache: 'no-cache' })
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html')))
-  );
+    const res = await fetch(request);
+    if (res.ok) {
+      await cache.put(request, res.clone());
+    }
+    return res;
+  })());
 });

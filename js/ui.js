@@ -1,9 +1,14 @@
-import { FINGER_NAMES, FINGER_SHORT, PRESETS, PROTOCOL_MAX, PROTOCOL_MIN } from './settings.js';
+import { FINGER_NAMES, FINGER_SHORT, PROTOCOL_MAX, PROTOCOL_MIN } from './settings.js';
 
 export function createUI(handlers) {
   const $ = (id) => document.getElementById(id);
 
   const els = {
+    startScreen: $('start-screen'),
+    hudStage: $('hud-stage'),
+    btnEnterApp: $('btn-enter-app'),
+    startModelStatus: $('start-model-status'),
+    startOfflineStatus: $('start-offline-status'),
     video: $('cam'),
     canvas: $('skeleton'),
     bleBadge: $('ble-badge'),
@@ -18,8 +23,11 @@ export function createUI(handlers) {
     calCount: $('cal-count'),
     calHint: $('cal-hint'),
     calCancel: $('cal-cancel'),
+    hudDock: $('hud-dock'),
+    btnDockToggle: $('btn-dock-toggle'),
     telemetry: $('telemetry-bars'),
     modeButtons: [...document.querySelectorAll('[data-mode]')],
+    trackPanel: $('panel-track'),
     presetsPanel: $('panel-presets'),
     manualPanel: $('panel-manual'),
     presetButtons: [...document.querySelectorAll('[data-preset]')],
@@ -44,6 +52,11 @@ export function createUI(handlers) {
   };
 
   let toastTimer = null;
+
+  const showControlScreen = () => {
+    els.startScreen.hidden = true;
+    els.hudStage.hidden = false;
+  };
 
   const showToast = (msg, type = 'info') => {
     if (!els.toast) return;
@@ -71,7 +84,7 @@ export function createUI(handlers) {
       els.btnBle.textContent = 'Disconnect';
       els.btnBle.classList.add('is-active');
     } else {
-      els.btnBle.textContent = 'Connect BLE';
+      els.btnBle.textContent = 'Connect';
       els.btnBle.classList.remove('is-active');
     }
     els.btnBle.disabled = state === 'connecting' || state === 'unsupported';
@@ -92,6 +105,13 @@ export function createUI(handlers) {
     els.camText.textContent = labels[state] || 'CAM: OFF';
   };
 
+  const setModelStatus = (ready, text) => {
+    if (els.startModelStatus) {
+      els.startModelStatus.dataset.ready = ready ? 'true' : 'false';
+      els.startModelStatus.textContent = text;
+    }
+  };
+
   const setCameraRunning = (running, modelReady) => {
     els.btnCam.disabled = !modelReady && !running;
     els.btnCam.textContent = running ? 'Stop Cam' : 'Start Cam';
@@ -99,9 +119,16 @@ export function createUI(handlers) {
     els.btnFlip.disabled = !running;
   };
 
-  const setOfflineReady = (ready) => {
-    els.offlineBadge.dataset.ready = ready ? 'true' : 'false';
-    els.offlineBadge.textContent = ready ? 'OFFLINE READY' : 'ONLINE';
+  const setOfflineStatus = (ready, text) => {
+    const flag = ready ? 'true' : 'false';
+    if (els.offlineBadge) {
+      els.offlineBadge.dataset.ready = flag;
+      els.offlineBadge.textContent = ready ? 'OFFLINE READY' : text;
+    }
+    if (els.startOfflineStatus) {
+      els.startOfflineStatus.dataset.ready = flag;
+      els.startOfflineStatus.textContent = text;
+    }
   };
 
   const setWakeLock = (active) => {
@@ -115,6 +142,7 @@ export function createUI(handlers) {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+    els.trackPanel.hidden = mode !== 'track';
     els.presetsPanel.hidden = mode !== 'presets';
     els.manualPanel.hidden = mode !== 'manual';
   };
@@ -231,6 +259,18 @@ export function createUI(handlers) {
   buildTelemetry();
   buildManualSliders([0, 0, 0, 0, 0]);
 
+  els.btnEnterApp?.addEventListener('click', () => {
+    showControlScreen();
+    handlers.onEnterApp?.();
+  });
+
+  els.btnDockToggle?.addEventListener('click', () => {
+    const collapsed = els.hudDock.classList.toggle('is-collapsed');
+    els.btnDockToggle.setAttribute('aria-expanded', String(!collapsed));
+    els.btnDockToggle.setAttribute('aria-label', collapsed ? 'Expand controls' : 'Collapse controls');
+    els.btnDockToggle.textContent = collapsed ? '▲' : '▼';
+  });
+
   els.btnBle.addEventListener('click', () => handlers.onBleToggle?.());
   els.bleBadge.addEventListener('click', () => handlers.onBleToggle?.());
   els.btnCam.addEventListener('click', () => handlers.onCamToggle?.());
@@ -319,8 +359,9 @@ export function createUI(handlers) {
     showToast,
     setBleStatus,
     setCamStatus,
+    setModelStatus,
     setCameraRunning,
-    setOfflineReady,
+    setOfflineStatus,
     setWakeLock,
     setMode,
     setActivePreset,

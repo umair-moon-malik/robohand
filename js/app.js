@@ -16,6 +16,27 @@ import { createUI } from './ui.js';
 const IDLE_EASE_DURATION_MS = 600;
 const LOOP_INTERVAL_MS = 33; // ~30 Hz max loop for low lag
 
+const REQUIRED_OFFLINE_ASSETS = [
+  './',
+  './index.html',
+  './styles.css',
+  './manifest.json',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './js/app.js',
+  './js/ble.js',
+  './js/settings.js',
+  './js/tracking.js',
+  './js/ui.js',
+  './hand_landmarker.task',
+  './vendor/vision_bundle.mjs',
+  './vendor/wasm/vision_wasm_internal.js',
+  './vendor/wasm/vision_wasm_internal.wasm',
+  './vendor/wasm/vision_wasm_nosimd_internal.js',
+  './vendor/wasm/vision_wasm_nosimd_internal.wasm',
+];
+
 let settings = loadSettings();
 let mode = 'track'; // 'track' | 'presets' | 'manual'
 let activePreset = 'open';
@@ -34,6 +55,11 @@ let calAbortController = null;
 let waitingSw = null;
 
 const ui = createUI({
+  onEnterApp: () => {
+    if (ble.isConnected() || tracker.isCameraActive()) {
+      requestWakeLock();
+    }
+  },
   onBleToggle: async () => {
     const st = ble.getState();
     if (st === 'connected' || st === 'reconnecting') {
@@ -146,7 +172,7 @@ const ble = createBleClient({
     if (state === 'connected') {
       ui.showToast('RoboHand connected', 'success');
       requestWakeLock();
-      // Sync current pose immediately upon connection
+      // Sync only the active mode upon connection
       if (mode === 'manual') sendCurls(manualCurls, true);
       if (mode === 'presets' && !PRESETS[activePreset]?.animated) {
         sendCurls(PRESETS[activePreset].curls, true);
@@ -159,7 +185,11 @@ const ble = createBleClient({
 const tracker = createTracker({
   videoEl: ui.videoEl,
   canvasEl: ui.canvasEl,
-  onStatusChange: (status, detail) => ui.setCamStatus(status, detail),
+  onStatusChange: (status, detail) => {
+    ui.setCamStatus(status, detail);
+    if (status === 'ready') ui.setModelStatus(true, 'Ready');
+    if (status === 'error') ui.setModelStatus(false, 'Error');
+  },
   onError: (msg) => ui.showToast(msg, 'error'),
 });
 
@@ -223,6 +253,11 @@ function sleep(ms, signal) {
 }
 
 async function runGuidedCalibration(steps) {
+  if (mode !== 'track') {
+    mode = 'track';
+    ui.setMode('track');
+  }
+
   if (!tracker.isCameraActive()) {
     const ok = await tracker.startCamera(settings.facingMode);
     ui.setCameraRunning(ok, tracker.isReady());
@@ -241,6 +276,7 @@ async function runGuidedCalibration(steps) {
         ? 'Spread all 5 fingers flat toward the camera'
         : 'Curl all 5 fingers into a tight fist';
 
+      latestRatios = null;
       for (let sec = 3; sec >= 1; sec--) {
         ui.showCalibrationOverlay(true, title, String(sec), hint);
         await sleep(1000, signal);
@@ -248,7 +284,7 @@ async function runGuidedCalibration(steps) {
 
       if (!latestRatios) {
         ui.showCalibrationOverlay(false);
-        ui.showToast('No hand detected — try again with hand in frame', 'error');
+        ui.showToast('No hand visible — calibration rejected', 'error');
         return;
       }
 
@@ -317,19 +353,56 @@ function mainLoop(now) {
   }
 }
 
-async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) {
-    ui.setOfflineReady(false);
-    return;
+async function verifyOfflineCache() {
+  if (!('caches' in window)) {
+    ui.setOfflineStatus(false, 'Cache unsupported');
+    return false;
   }
 
   try {
-    const reg = await navigator.serviceWorker.register('./sw.js');
+    const keys = await caches.keys();
+    if (!keys.length) {
+      ui.setOfflineStatus(false, 'Caching…');
+      return false;
+    }
 
-    const markReady = () => {
-      ui.setOfflineReady(Boolean(navigator.serviceWorker.controller || reg.active));
-    };
-    markReady();
+    let missing = 0;
+    for (const url of REQUIRED_OFFLINE_ASSETS) {
+      const match = await caches.match(url, { ignoreSearch: true });
+      if (!match) {
+        missing += 1;
+      }
+    }
+
+    if (missing === 0) {
+      ui.setOfflineStatus(true, 'Ready for offline use');
+      return true;
+    }
+    ui.setOfflineStatus(false, `Missing ${missing} files`);
+    return false;
+  } catch {
+    ui.setOfflineStatus(false, 'Cache check failed');
+    return false;
+  }
+}
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    ui.setOfflineStatus(false, 'SW unsupported');
+    return;
+  }
+
+  navigator.storage?.persist?.().catch(() => {});
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'SW_PROGRESS') {
+      const { done, total } = event.data;
+      ui.setOfflineStatus(false, `Downloading ${done}/${total}…`);
+    }
+  });
+
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js');
 
     if (reg.waiting) {
       waitingSw = reg.waiting;
@@ -340,25 +413,31 @@ async function registerServiceWorker() {
       const installing = reg.installing;
       if (!installing) return;
       installing.addEventListener('statechange', () => {
-        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-          waitingSw = installing;
-          ui.showUpdateBanner(true);
+        if (installing.state === 'installed') {
+          if (navigator.serviceWorker.controller) {
+            waitingSw = installing;
+            ui.showUpdateBanner(true);
+          } else {
+            verifyOfflineCache();
+          }
         } else if (installing.state === 'activated') {
-          markReady();
+          verifyOfflineCache();
         }
       });
     });
 
     let refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      markReady();
+      verifyOfflineCache();
       if (!refreshing) {
         refreshing = true;
         window.location.reload();
       }
     });
+
+    await verifyOfflineCache();
   } catch {
-    ui.setOfflineReady(false);
+    ui.setOfflineStatus(false, 'Offline setup failed');
   }
 }
 
@@ -369,14 +448,12 @@ async function init() {
   ui.setBleStatus(ble.getState());
   ui.setCameraRunning(false, false);
   ui.setWakeLock(false);
+  ui.setModelStatus(false, 'Loading…');
 
   registerServiceWorker();
 
   const modelOk = await tracker.initModel();
   ui.setCameraRunning(false, modelOk);
-  if (modelOk) {
-    ui.showToast('Ready — connect hand or start camera');
-  }
 
   requestAnimationFrame(mainLoop);
 }

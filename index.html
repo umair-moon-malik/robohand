@@ -1,144 +1,185 @@
 <!doctype html>
 <html lang="en">
+
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f17">
-  <title>RoboHand // Control Deck</title>
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0f17">
+    <title>RoboHand // Control Deck</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <link rel="stylesheet" href="styles.css">
 </head>
+
 <body>
-  <main class="hud-stage">
-    <!-- Full-screen Camera + Skeleton Overlay -->
-    <div class="viewport-wrap">
-      <video id="cam" class="is-mirrored" playsinline muted autoplay></video>
-      <canvas id="skeleton" aria-hidden="true"></canvas>
-      <div class="reticle" aria-hidden="true"></div>
+    <!-- Front Start Screen -->
+    <section id="start-screen" class="start-screen" aria-label="Welcome">
+        <div class="start-card">
+            <img class="start-icon" src="icons/icon-192.png" width="112" height="112" alt="RoboHand icon">
+            <h1 class="start-title">AI Robotic Hand Project</h1>
+            <p class="start-dev">Developer: Muzammil Khan</p>
 
-      <!-- Calibration Countdown Overlay -->
-      <div id="cal-overlay" class="cal-overlay" hidden role="dialog" aria-modal="false" aria-labelledby="cal-title">
-        <div class="cal-card">
-          <div id="cal-title" class="cal-title">OPEN PALM</div>
-          <div id="cal-count" class="cal-count">3</div>
-          <p id="cal-hint" class="cal-hint">Spread all 5 fingers flat toward the camera</p>
-          <button id="cal-cancel" class="btn btn-ghost" type="button">Cancel</button>
+            <div class="start-status-list" aria-live="polite">
+                <div class="start-status-row">
+                    <span class="start-status-label">AI Model</span>
+                    <span id="start-model-status" class="chip" data-ready="false">Loading…</span>
+                </div>
+                <div class="start-status-row">
+                    <span class="start-status-label">Offline</span>
+                    <span id="start-offline-status" class="chip" data-ready="false">Checking cache…</span>
+                </div>
+            </div>
+
+            <button id="btn-enter-app" class="btn btn-amber start-btn" type="button">Start</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Top Status Bar -->
-    <header class="hud-top">
-      <div class="brand-group">
-        <span class="brand">ROBOHAND</span>
-        <span id="offline-badge" class="chip" data-ready="false">ONLINE</span>
-        <span id="wake-badge" class="chip" data-active="false">SLEEP OK</span>
-      </div>
-      <div class="status-group">
-        <button id="ble-badge" class="status-pill" type="button" data-state="disconnected">
-          <i class="dot" aria-hidden="true"></i>
-          <span id="ble-text">BLE: OFF</span>
-        </button>
-        <button id="cam-badge" class="status-pill" type="button" data-state="off">
-          <i class="dot" aria-hidden="true"></i>
-          <span id="cam-text">CAM: OFF</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- Update Available Banner -->
-    <div id="sw-update-banner" class="update-banner" hidden>
-      <span>New version ready</span>
-      <button id="btn-sw-reload" class="btn btn-amber btn-sm" type="button">Update</button>
-    </div>
-
-    <!-- Toast Notification -->
-    <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
-
-    <!-- Bottom Control Dock -->
-    <section class="hud-dock" aria-label="RoboHand Controls">
-      <!-- Live 5-Finger Telemetry -->
-      <div id="telemetry-bars" class="telemetry-bars" aria-label="Live finger angles, thumb to pinky"></div>
-
-      <!-- Mode Switcher -->
-      <div class="mode-tabs" role="group" aria-label="Control mode">
-        <button class="mode-tab is-active" type="button" data-mode="track" aria-pressed="true">Track</button>
-        <button class="mode-tab" type="button" data-mode="presets" aria-pressed="false">Presets</button>
-        <button class="mode-tab" type="button" data-mode="manual" aria-pressed="false">Manual</button>
-      </div>
-
-      <!-- Presets Panel -->
-      <div id="panel-presets" class="sub-panel presets-grid" hidden>
-        <button class="preset-btn" type="button" data-preset="open" aria-pressed="true">Open</button>
-        <button class="preset-btn" type="button" data-preset="fist" aria-pressed="false">Fist</button>
-        <button class="preset-btn" type="button" data-preset="peace" aria-pressed="false">Peace</button>
-        <button class="preset-btn" type="button" data-preset="thumbs_up" aria-pressed="false">Thumbs Up</button>
-        <button class="preset-btn" type="button" data-preset="wave" aria-pressed="false">Wave</button>
-      </div>
-
-      <!-- Manual Sliders Panel -->
-      <div id="panel-manual" class="sub-panel manual-list" hidden>
-        <div id="manual-sliders"></div>
-      </div>
-
-      <!-- Primary Action Bar -->
-      <div class="action-bar">
-        <button id="btn-ble" class="btn btn-amber" type="button">Connect BLE</button>
-        <button id="btn-cam" class="btn btn-cyan" type="button" disabled>Start Cam</button>
-        <button id="btn-flip" class="btn btn-slate" type="button" disabled aria-label="Switch front or back camera">Flip</button>
-        <button id="btn-calibrate" class="btn btn-slate" type="button">Calibrate</button>
-        <button id="btn-settings" class="btn btn-slate" type="button" aria-label="Open settings">Settings</button>
-      </div>
     </section>
-  </main>
 
-  <!-- Settings Drawer -->
-  <dialog id="settings-drawer" class="drawer" aria-labelledby="drawer-title">
-    <div class="drawer-inner">
-      <div class="drawer-head">
-        <h2 id="drawer-title">Servo &amp; Tracking Settings</h2>
-        <button id="btn-close-drawer" class="btn btn-ghost btn-sm" type="button" aria-label="Close settings">Close</button>
-      </div>
+    <main id="hud-stage" class="hud-stage" hidden>
+        <!-- Top 65%+ Camera + Skeleton Viewport -->
+        <div class="viewport-wrap">
+            <video id="cam" class="is-mirrored" playsinline muted autoplay></video>
+            <canvas id="skeleton" aria-hidden="true"></canvas>
+            <div class="reticle" aria-hidden="true"></div>
 
-      <div class="drawer-body">
-        <section class="setting-block">
-          <h3>Signal Filtering</h3>
-          <label class="slider-setting">
-            <div class="slider-meta">
-              <span>Smoothing (EMA)</span>
-              <strong id="setting-smoothing-val">0.35</strong>
+            <!-- Non-overlapping Top Status + Banners Stack -->
+            <div class="hud-top-stack">
+                <header class="hud-top">
+                    <div class="brand-group">
+                        <span class="brand">ROBOHAND</span>
+                        <span id="offline-badge" class="chip" data-ready="false">CHECKING…</span>
+                        <span id="wake-badge" class="chip" data-active="false">SLEEP OK</span>
+                    </div>
+                    <div class="status-group">
+                        <button id="ble-badge" class="status-pill" type="button" data-state="disconnected">
+                            <i class="dot" aria-hidden="true"></i>
+                            <span id="ble-text">BLE: OFF</span>
+                        </button>
+                        <button id="cam-badge" class="status-pill" type="button" data-state="off">
+                            <i class="dot" aria-hidden="true"></i>
+                            <span id="cam-text">CAM: OFF</span>
+                        </button>
+                    </div>
+                </header>
+
+                <div id="sw-update-banner" class="update-banner" hidden>
+                    <span>New version ready</span>
+                    <button id="btn-sw-reload" class="btn btn-amber btn-sm" type="button">Update</button>
+                </div>
+
+                <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
             </div>
-            <input id="setting-smoothing" type="range" min="10" max="85" step="5" value="35">
-            <small>Lower = smoother, higher = faster response</small>
-          </label>
 
-          <label class="slider-setting">
-            <div class="slider-meta">
-              <span>Servo Deadband</span>
-              <strong id="setting-deadband-val">2°</strong>
+            <!-- Calibration Countdown Overlay -->
+            <div id="cal-overlay" class="cal-overlay" hidden role="dialog" aria-modal="false"
+                aria-labelledby="cal-title">
+                <div class="cal-card">
+                    <div id="cal-title" class="cal-title">OPEN PALM</div>
+                    <div id="cal-count" class="cal-count">3</div>
+                    <p id="cal-hint" class="cal-hint">Spread all 5 fingers flat toward the camera</p>
+                    <button id="cal-cancel" class="btn btn-ghost" type="button">Cancel</button>
+                </div>
             </div>
-            <input id="setting-deadband" type="range" min="0" max="8" step="1" value="2">
-            <small>Ignores tiny angle changes to stop SG90 buzz</small>
-          </label>
-        </section>
+        </div>
 
-        <section class="setting-block">
-          <h3>Per-Finger Limits &amp; Reverse</h3>
-          <div id="finger-settings-list" class="finger-settings-list"></div>
-        </section>
+        <!-- Bottom Collapsible Control Dock (max 35dvh) -->
+        <section id="hud-dock" class="hud-dock" aria-label="RoboHand Controls">
+            <div class="dock-header">
+                <div class="mode-tabs" role="group" aria-label="Control mode">
+                    <button class="mode-tab is-active" type="button" data-mode="track"
+                        aria-pressed="true">Track</button>
+                    <button class="mode-tab" type="button" data-mode="presets" aria-pressed="false">Presets</button>
+                    <button class="mode-tab" type="button" data-mode="manual" aria-pressed="false">Manual</button>
+                </div>
+                <button id="btn-dock-toggle" class="collapse-btn" type="button" aria-expanded="true"
+                    aria-label="Collapse controls">▼</button>
+            </div>
 
-        <section class="setting-block">
-          <h3>Calibration</h3>
-          <div class="cal-actions">
-            <button id="btn-cal-open" class="btn btn-slate" type="button">Calibrate Open (3s)</button>
-            <button id="btn-cal-fist" class="btn btn-slate" type="button">Calibrate Fist (3s)</button>
-          </div>
-          <button id="btn-reset-settings" class="btn btn-danger" type="button">Reset All Defaults</button>
-        </section>
-      </div>
-    </div>
-  </dialog>
+            <div id="dock-body" class="dock-body">
+                <!-- Active Tab 1: Track Telemetry -->
+                <div id="panel-track" class="tab-panel">
+                    <div id="telemetry-bars" class="telemetry-bars" aria-label="Live finger angles, thumb to pinky">
+                    </div>
+                </div>
 
-  <script type="module" src="js/app.js"></script>
+                <!-- Active Tab 2: Presets -->
+                <div id="panel-presets" class="tab-panel presets-grid" hidden>
+                    <button class="preset-btn" type="button" data-preset="open" aria-pressed="true">Open</button>
+                    <button class="preset-btn" type="button" data-preset="fist" aria-pressed="false">Fist</button>
+                    <button class="preset-btn" type="button" data-preset="peace" aria-pressed="false">Peace</button>
+                    <button class="preset-btn" type="button" data-preset="thumbs_up" aria-pressed="false">Thumbs
+                        Up</button>
+                    <button class="preset-btn" type="button" data-preset="wave" aria-pressed="false">Wave</button>
+                </div>
+
+                <!-- Active Tab 3: Manual Sliders -->
+                <div id="panel-manual" class="tab-panel manual-list" hidden>
+                    <div id="manual-sliders"></div>
+                </div>
+
+                <!-- Primary Action Bar -->
+                <div class="action-bar">
+                    <button id="btn-ble" class="btn btn-amber" type="button">Connect</button>
+                    <button id="btn-cam" class="btn btn-cyan" type="button" disabled>Start Cam</button>
+                    <button id="btn-flip" class="btn btn-slate" type="button" disabled
+                        aria-label="Switch front or back camera">Flip</button>
+                    <button id="btn-calibrate" class="btn btn-slate" type="button">Calibrate</button>
+                    <button id="btn-settings" class="btn btn-slate" type="button"
+                        aria-label="Open settings">Settings</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Settings Drawer -->
+    <dialog id="settings-drawer" class="drawer" aria-labelledby="drawer-title">
+        <div class="drawer-inner">
+            <div class="drawer-head">
+                <h2 id="drawer-title">Servo &amp; Tracking Settings</h2>
+                <button id="btn-close-drawer" class="btn btn-ghost btn-sm" type="button"
+                    aria-label="Close settings">Close</button>
+            </div>
+
+            <div class="drawer-body">
+                <section class="setting-block">
+                    <h3>Signal Filtering</h3>
+                    <label class="slider-setting">
+                        <div class="slider-meta">
+                            <span>Smoothing (EMA)</span>
+                            <strong id="setting-smoothing-val">0.35</strong>
+                        </div>
+                        <input id="setting-smoothing" type="range" min="10" max="85" step="5" value="35">
+                        <small>Lower = smoother, higher = faster response</small>
+                    </label>
+
+                    <label class="slider-setting">
+                        <div class="slider-meta">
+                            <span>Servo Deadband</span>
+                            <strong id="setting-deadband-val">2°</strong>
+                        </div>
+                        <input id="setting-deadband" type="range" min="0" max="8" step="1" value="2">
+                        <small>Ignores tiny angle changes to stop SG90 buzz</small>
+                    </label>
+                </section>
+
+                <section class="setting-block">
+                    <h3>Per-Finger Limits &amp; Reverse</h3>
+                    <div id="finger-settings-list" class="finger-settings-list"></div>
+                </section>
+
+                <section class="setting-block">
+                    <h3>Calibration</h3>
+                    <div class="cal-actions">
+                        <button id="btn-cal-open" class="btn btn-slate" type="button">Calibrate Open (3s)</button>
+                        <button id="btn-cal-fist" class="btn btn-slate" type="button">Calibrate Fist (3s)</button>
+                    </div>
+                    <button id="btn-reset-settings" class="btn btn-danger" type="button">Reset All Defaults</button>
+                </section>
+            </div>
+        </div>
+    </dialog>
+
+    <script type="module" src="js/app.js"></script>
 </body>
+
 </html>
